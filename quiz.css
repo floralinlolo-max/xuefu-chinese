@@ -1,0 +1,66 @@
+/* 線上測驗（學生頁 quiz.html、老師頁 teacher.html）額外的樣式；基本樣式在 style.css */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 14px 0; }
+.center { text-align: center; }
+.muted { color: var(--muted); }
+.hide { display: none !important; }
+.err { color: #b42318; }
+.ok { color: var(--teal); }
+input[type=text], input[type=number] { font: inherit; font-size: 1.05rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+.form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }
+.form-row > label:first-child { min-width: 6.5em; color: var(--muted); }
+.big { font-size: 1.15rem; padding: 10px 26px; }
+.spin { width: 36px; height: 36px; border: 4px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; margin: 20px auto; animation: sp 1s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+
+/* 學生作答 */
+.qbar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 10px 16px;
+  display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.qbar .who { font-weight: 700; }
+.qbar .prog { color: var(--muted); }
+.passage-box { background: #fffaf3; border: 1px dashed #e2c9a8; border-radius: 12px; padding: 10px 16px; margin: 18px 0 8px; }
+.passage-box h3 { margin: 0 0 4px; font-size: 1rem; color: #8a5a2b; }
+.passage-box p { text-indent: 2em; margin: 6px 0; }
+.passage-box img { display: block; max-width: 100%; border-radius: 8px; margin: 8px auto; }
+.choices { display: grid; gap: 8px; margin: 8px 0 2px; }
+.choice { display: flex; align-items: flex-start; gap: 8px; text-align: left; width: 100%; border: 1.5px solid var(--line); border-radius: 10px;
+  padding: 9px 12px; background: #fff; color: var(--ink); font-size: 1.02rem; border-radius: 10px; }
+.choice:hover { background: #fbf8f3; }
+.choice.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.choice .no { flex: none; width: 1.6em; }
+.choice.right { border-color: var(--teal); background: var(--teal-soft); }
+.choice.wrong { border-color: #d92d20; background: #fde8e7; }
+.fill-in { font-size: 1.15rem; width: 10em; }
+.q.miss { border-color: #f0b429; box-shadow: 0 0 0 2px #fdf0c8; }
+.qnum { font-weight: 700; color: var(--accent); margin-right: 4px; }
+.mark { font-weight: 700; margin-left: 6px; }
+.mark.r { color: var(--teal); } .mark.w { color: #d92d20; }
+.score-big { font-size: 3.4rem; font-weight: 800; color: var(--accent); line-height: 1.1; }
+
+/* 老師頁 */
+.tabs { display: flex; gap: 8px; margin: 16px 0 4px; flex-wrap: wrap; }
+.tabs button.on { background: var(--accent); color: #fff; }
+.qlist { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: #fff; font-size: .92rem; }
+.qlist div { padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.quiz-item { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: space-between; cursor: pointer; }
+.quiz-item:hover { border-color: var(--accent); }
+.pill { border-radius: 999px; padding: 1px 10px; font-size: .82rem; background: #f0ece5; color: var(--muted); }
+.pill.on { background: var(--teal-soft); color: var(--teal); }
+.link-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.link-box input { flex: 1; min-width: 240px; font-size: .95rem; }
+.stats { display: flex; flex-wrap: wrap; gap: 12px; }
+.stat { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; min-width: 110px; text-align: center; }
+.stat b { display: block; font-size: 1.6rem; color: var(--accent); }
+.tbl-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+table.res { border-collapse: collapse; font-size: .9rem; white-space: nowrap; }
+table.res th, table.res td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: center; }
+table.res th { background: #f6f3ee; position: sticky; top: 0; }
+table.res td.l, table.res th.l { text-align: left; }
+table.res tr.none td { color: #b3ada3; }
+table.res td.r { color: var(--teal); } table.res td.w { color: #d92d20; background: #fff4f3; }
+table.res tr.rate td { background: #faf7f2; font-weight: 700; }
+.qa { border-top: 1px dashed var(--line); padding: 10px 0; }
+.qa .bars { display: grid; grid-template-columns: 2.2em 1fr 3.5em; gap: 4px 8px; align-items: center; margin-top: 6px; font-size: .9rem; }
+.qa .bar-bg { background: #f0ece5; border-radius: 4px; height: 14px; overflow: hidden; }
+.qa .bar-fg { height: 100%; background: #d6c7b5; }
+.qa .bar-fg.right { background: var(--teal); }
+.small { font-size: .85rem; }

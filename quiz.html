@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>國語線上測驗</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="quiz.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="title">國語線上測驗</h1>
+  <p class="sub" id="subtitle">學習扶助國語文考古題</p>
+</header>
+<div id="bar" class="qbar hide">
+  <span class="who" id="who"></span>
+  <span class="prog" id="prog"></span>
+  <button class="primary" id="submitTop">交卷</button>
+</div>
+<main class="wrap" id="main"><div class="spin"></div><p class="center muted">載入中…</p></main>
+
+<script src="cloud.js"></script>
+<script>
+'use strict';
+/* 學生作答頁：quiz.html?id=測驗編號
+   1. 輸入班級代碼＋選座號 → 2. 作答（作答中的答案先存在這台電腦，重新整理不會不見）→ 3. 交卷 → 4. 看分數（老師有開放時可看答案與解析） */
+const { esc, fmt, NO } = Txt;
+const $ = id => document.getElementById(id);
+const quizId = new URLSearchParams(location.search).get('id') || '';
+let quiz = null, seat = 0, answers = {}, startedAt = 0;
+const draftKey = () => `cq-draft-${quizId}-${seat}`;
+const doneKey = () => `cq-done-${quizId}-${seat}`;
+
+function show(html) { $('main').innerHTML = html; window.scrollTo(0, 0); }
+function message(icon, title, body) {
+  $('bar').classList.add('hide');
+  show(`<div class="card center"><div style="font-size:48px">${icon}</div><h2>${title}</h2><p class="muted">${body || ''}</p></div>`);
+}
+
+async function start() {
+  if (!quizId) return message('🔗', '連結不完整', '請用老師給的測驗連結打開。');
+  try { await Cloud.init(false); quiz = await Cloud.getQuiz(quizId); }
+  catch (e) { return message('📡', '連不上網路', '請檢查網路後重新整理。（' + esc(e.message) + '）'); }
+  if (!quiz) return message('🔍', '找不到這份測驗', '請確認連結是否正確，或問老師。');
+  $('title').textContent = quiz.title;
+  document.title = quiz.title;
+  $('subtitle').textContent = `共 ${quiz.questions.length} 題`;
+  if (!quiz.open) return message('🔒', '這份測驗目前沒有開放作答', '請等老師開放後再重新整理。');
+  loginForm();
+}
+
+/* ---------- 1. 班級代碼＋座號 ---------- */
+function loginForm(err) {
+  $('bar').classList.add('hide');
+  const last = JSON.parse(localStorage.getItem('cq-last') || '{}');
+  const opts = Array.from({ length: quiz.seats }, (_, i) => i + 1)
+    .map(n => `<option value="${n}" ${String(last.seat) === String(n) ? 'selected' : ''}>${n} 號</option>`).join('');
+  show(`<div class="card" style="max-width:440px;margin:24px auto">
+    <h2 class="center" style="margin-top:0">開始作答</h2>
+    <div class="form-row"><label for="code">班級代碼</label>
+      <input type="text" id="code" autocomplete="off" autocapitalize="characters" placeholder="老師給的代碼" value="${esc(last.code || '')}" style="width:9em"></div>
+    <div class="form-row"><label for="seat">我的座號</label>
+      <select id="seat"><option value="">請選擇</option>${opts}</select></div>
+    <p class="err" id="loginErr">${esc(err || '')}</p>
+    <p class="center"><button class="primary big" id="go">開始作答</button></p>
+    <p class="muted small center">請選自己的座號。交卷後不能再改答案。</p>
+  </div>`);
+  $('go').onclick = () => {
+    const code = $('code').value.trim().toUpperCase();
+    const s = Number($('seat').value);
+    if (!code) return loginForm('請輸入班級代碼。');
+    if (code !== String(quiz.code).toUpperCase()) return loginForm('班級代碼不對，請再確認一次。');
+    if (!s) return loginForm('請選擇你的座號。');
+    seat = s;
+    localStorage.setItem('cq-last', JSON.stringify({ code, seat: s }));
+    const done = JSON.parse(localStorage.getItem(doneKey()) || 'null');
+    if (done) return result(done);
+    const d = JSON.parse(localStorage.getItem(draftKey()) || 'null');
+    answers = d?.answers || {}; startedAt = d?.startedAt || Date.now();
+    paper();
+  };
+  $('code').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+}
+
+/* ---------- 2. 作答 ---------- */
+const groupById = () => Object.fromEntries((quiz.groups || []).map(g => [g.id, g]));
+function passageHtml(g, nums) {
+  return `<div class="passage-box"><h3>請閱讀以下文章，回答第 ${nums[0]}${nums.length > 1 ? '～' + nums[nums.length - 1] : ''} 題：${esc(g.title ? '〈' + g.title + '〉' : '')}</h3>
+    ${(g.paragraphs || []).map(p => `<p>${fmt(p)}</p>`).join('')}
+    ${g.figure ? `<img src="${esc(g.figure)}" alt="${esc(g.figureDesc || '')}">` : ''}</div>`;
+}
+function qHtml(q, i, mode) {
+  // mode: 'answer' 作答中；'review' 交卷後看答案
+  const a = answers[q.id];
+  const right = mode === 'review' ? Grade.isRight(q, a) : null;
+  const markHtml = mode === 'review' ? `<span class="mark ${right ? 'r' : 'w'}">${right ? '○ 答對' : '✕ 答錯'}</span>` : '';
+  let body;
+  if (q.type === 'fill') {
+    body = mode === 'answer'
+      ? `<p><input type="text" class="fill-in" data-q="${esc(q.id)}" value="${esc(a || '')}" placeholder="寫在這裡" autocomplete="off"></p>`
+      : `<p>你的答案：<b>${esc(a || '（沒寫）')}</b>　正確答案：<b class="ok">${fmt(q.answerText)}</b></p>`;
+  } else {
+    body = `<div class="choices">${q.options.map((o, k) => {
+      let cls = Number(a) === k + 1 ? 'on' : '';
+      if (mode === 'review') cls = q.answer === k + 1 ? 'right' : (Number(a) === k + 1 ? 'wrong' : '');
+      return `<button type="button" class="choice ${cls}" data-q="${esc(q.id)}" data-v="${k + 1}" ${mode === 'review' ? 'disabled' : ''}><span class="no">${NO[k + 1]}</span><span>${fmt(o)}</span></button>`;
+    }).join('')}</div>`;
+  }
+  return `<article class="q" id="q-${esc(q.id)}">
+    <div class="stem"><span class="qnum">${i + 1}.</span>${fmt(q.stem)}${markHtml}</div>
+    ${q.quote ? `<div class="quote">${fmt(q.quote)}</div>` : ''}
+    ${q.figure ? `<img class="qfig" src="${esc(q.figure)}" alt="${esc(q.figureDesc || '')}">` : ''}
+    ${body}
+    ${mode === 'review' && q.explain ? `<div class="ans">${fmt(q.explain)}</div>` : ''}
+  </article>`;
+}
+function paperHtml(mode) {
+  const gs = groupById(), shown = new Set();
+  return quiz.questions.map((q, i) => {
+    let pre = '';
+    if (q.group && gs[q.group] && !shown.has(q.group)) {
+      shown.add(q.group);
+      const nums = quiz.questions.map((x, j) => x.group === q.group ? j + 1 : 0).filter(Boolean);
+      pre = passageHtml(gs[q.group], nums);
+    }
+    return pre + qHtml(q, i, mode);
+  }).join('');
+}
+function saveDraft() { localStorage.setItem(draftKey(), JSON.stringify({ answers, startedAt })); updateProg(); }
+function answeredCount() { return quiz.questions.filter(q => answers[q.id] != null && String(answers[q.id]).trim() !== '').length; }
+function updateProg() { $('prog').textContent = `已作答 ${answeredCount()} / ${quiz.questions.length} 題`; }
+function paper() {
+  $('bar').classList.remove('hide');
+  $('who').textContent = `${seat} 號`;
+  show(`${paperHtml('answer')}<p class="center" style="margin:28px 0"><button class="primary big" id="submitBottom">我寫完了，交卷</button></p>`);
+  updateProg();
+  $('main').onclick = e => {
+    const b = e.target.closest('.choice'); if (!b || b.disabled) return;
+    answers[b.dataset.q] = Number(b.dataset.v);
+    b.parentElement.querySelectorAll('.choice').forEach(x => x.classList.toggle('on', x === b));
+    b.closest('.q').classList.remove('miss');
+    saveDraft();
+  };
+  $('main').oninput = e => {
+    if (!e.target.matches('.fill-in')) return;
+    answers[e.target.dataset.q] = e.target.value;
+    e.target.closest('.q').classList.remove('miss');
+    saveDraft();
+  };
+  $('submitTop').onclick = $('submitBottom').onclick = submit;
+}
+
+/* ---------- 3. 交卷 ---------- */
+let sending = false;
+async function submit() {
+  if (sending) return;
+  const missing = quiz.questions.filter(q => answers[q.id] == null || String(answers[q.id]).trim() === '');
+  document.querySelectorAll('.q.miss').forEach(x => x.classList.remove('miss'));
+  if (missing.length) {
+    missing.forEach(q => document.getElementById('q-' + q.id)?.classList.add('miss'));
+    if (!confirm(`還有 ${missing.length} 題沒寫（黃色框框的題目）。\n確定要交卷嗎？`)) {
+      document.getElementById('q-' + missing[0].id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+  } else if (!confirm('確定要交卷嗎？交卷後就不能再改了。')) return;
+  sending = true;
+  const clean = {};
+  for (const q of quiz.questions) {
+    const v = answers[q.id];
+    if (v != null && String(v).trim() !== '') clean[q.id] = q.type === 'fill' ? String(v).trim().slice(0, 40) : Number(v);
+  }
+  answers = clean;
+  const g = Grade.score(quiz.questions, answers);
+  const sub = { seat, code: String(quiz.code), answers, score: g.score, correct: g.correct, total: g.total, startedAt, at: Date.now() };
+  $('submitTop').disabled = true;
+  try {
+    await Cloud.submit(quizId, sub);
+    localStorage.setItem(doneKey(), JSON.stringify(sub));
+    localStorage.removeItem(draftKey());
+    result(sub);
+  } catch (e) {
+    $('submitTop').disabled = false;
+    if (e.code === 'already') message('📮', `${seat} 號已經交過卷了`, '同一個座號只能交一次。如果選錯座號或需要重寫，請告訴老師。');
+    else if (e.code === 'closed') message('🔒', '老師已經關閉這份測驗', '沒有交卷成功。請告訴老師。');
+    else alert('交卷失敗，請檢查網路後再按一次「交卷」。（' + (e.message || e) + '）');
+  } finally { sending = false; }
+}
+
+/* ---------- 4. 結果 ---------- */
+function result(sub) {
+  answers = sub.answers || {};
+  $('bar').classList.add('hide');
+  const review = quiz.showAnswer
+    ? `<h2 style="margin-top:28px">看看答案</h2>${paperHtml('review')}`
+    : `<p class="center muted">老師之後會公布答案。</p>`;
+  show(`<div class="card center">
+      <div style="font-size:44px">🎉</div>
+      <h2 style="margin:4px 0">${seat} 號交卷成功！</h2>
+      <div class="score-big">${sub.score} 分</div>
+      <p class="muted">答對 ${sub.correct} 題，共 ${sub.total} 題</p>
+    </div>${review}`);
+}
+
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>線上測驗老師後台</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="quiz.css">
+</head>
+<body>
+<header class="top">
+  <h1>線上測驗老師後台</h1>
+  <p class="sub">派卷給學生、看全班成績　<a href="./" style="color:#fff">← 回題庫</a></p>
+</header>
+<main class="wrap">
+  <div id="gate" class="card center"><div class="spin"></div><p class="muted">正在連線…</p></div>
+  <div id="app" class="hide">
+    <div class="tabs">
+      <button id="tabNew">＋ 建立測驗</button>
+      <button id="tabList">我的測驗</button>
+      <span style="margin-left:auto" class="muted small"><span id="who"></span>　<button class="ghost" id="logout">登出</button></span>
+    </div>
+    <section id="pNew"></section>
+    <section id="pList" class="hide"></section>
+    <section id="pRes" class="hide"></section>
+  </div>
+</main>
+
+<script src="cloud.js"></script>
+<script>
+'use strict';
+/* 老師後台：用 Google 登入（要是「班級百寶箱」的擁有者或管理者，和閱讀日曆後台同一套）
+   建立測驗：題目從題庫頁勾選（存在這台電腦的 localStorage「chi-selected」）
+   看成績：每位學生分數、每題答對率、每個選項有幾人選、刪掉某份卷讓學生重寫、匯出 CSV */
+const { esc, fmt, NO, GRADE } = Txt;
+const $ = id => document.getElementById(id);
+let BANK = null, me = '', quizzes = [], current = null, subs = [], names = {}, unwatch = null;
+
+/* ---------- 登入 ---------- */
+function gate(html) { $('gate').innerHTML = html; $('gate').classList.remove('hide'); $('app').classList.add('hide'); }
+async function start() {
+  try { await Cloud.init(true); }
+  catch (e) { return gate(`<p class="err">${esc(e.message)}</p><p class="muted">後台要用網址打開（例如 GitHub 上的網址），不能直接雙擊檔案。</p>`); }
+  Cloud.watchTeacher(async st => {
+    me = st.email || '';
+    const login = `<button class="primary big" id="gLogin">用 Google 帳號登入</button>`;
+    if (st.state === 'login') gate(`<p>老師用 Google 帳號登入，建立線上測驗、看學生成績。</p>${login}`);
+    else if (st.state === 'noowner') gate(`<p>${esc(me)}</p><p>還沒設定擁有者（和班級百寶箱、閱讀日曆共用）。要把這個帳號設成擁有者嗎？設定後就不能改。</p>
+      <p><button id="gLogin">換一個帳號</button>　<button class="primary" id="gOwner">設成擁有者</button></p>`);
+    else if (st.state === 'denied') gate(`<p>${esc(me)}</p><p>這個帳號不是老師（班級百寶箱的擁有者或管理者），不能使用後台。</p>${login}`);
+    else if (st.state === 'error') gate(`<p class="err">讀不到雲端資料（${esc(st.error?.message || st.error)}）</p><p class="muted small">如果是剛設定，請確認 Firestore 規則已經發布。</p>`);
+    else if (st.state === 'admin') return enter();
+    if ($('gLogin')) $('gLogin').onclick = () => Cloud.signIn().catch(e => alert('登入失敗：' + (e.message || e)));
+    if ($('gOwner')) $('gOwner').onclick = () => Cloud.setOwner(me).then(() => location.reload()).catch(e => alert('設定失敗：' + e.message));
+  });
+}
+async function enter() {
+  $('gate').classList.add('hide'); $('app').classList.remove('hide');
+  $('who').textContent = me;
+  $('logout').onclick = async () => { await Cloud.signOut(); location.reload(); };
+  $('tabNew').onclick = () => tab('new');
+  $('tabList').onclick = () => tab('list');
+  names = await Cloud.roster();
+  const sel = JSON.parse(localStorage.getItem('chi-selected') || '[]');
+  tab(location.hash === '#new' || sel.length ? 'new' : 'list');
+}
+function tab(t) {
+  $('tabNew').classList.toggle('on', t === 'new'); $('tabList').classList.toggle('on', t === 'list' || t === 'res');
+  $('pNew').classList.toggle('hide', t !== 'new'); $('pList').classList.toggle('hide', t !== 'list'); $('pRes').classList.toggle('hide', t !== 'res');
+  if (unwatch && t !== 'res') { unwatch(); unwatch = null; }
+  if (t === 'new') renderNew();
+  if (t === 'list') renderList();
+}
+
+/* ---------- 建立測驗 ---------- */
+async function bank() {
+  if (!BANK) BANK = await fetch('data/questions.json').then(r => r.json());
+  return BANK;
+}
+const randCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
+async function renderNew() {
+  const b = await bank();
+  const ids = JSON.parse(localStorage.getItem('chi-selected') || '[]');
+  const order = Object.fromEntries(b.questions.map((q, i) => [q.id, i]));
+  const qs = ids.map(id => b.questions.find(q => q.id === id)).filter(Boolean).sort((a, c) => order[a.id] - order[c.id]);
+  if (!qs.length) {
+    $('pNew').innerHTML = `<div class="card center"><p>還沒有勾選題目。</p><p class="muted">請先到題庫勾選要考的題目，再回來按「建立線上測驗」。</p><p><a href="./"><button class="primary">去題庫選題</button></a></p></div>`;
+    return;
+  }
+  const prefs = JSON.parse(localStorage.getItem('cq-prefs') || '{}');
+  const d = new Date();
+  const groups = new Set(qs.filter(q => q.group).map(q => q.group));
+  const partial = [...groups].filter(gid => b.questions.filter(q => q.group === gid).some(q => !ids.includes(q.id)));
+  $('pNew').innerHTML = `<div class="card">
+    <h2 style="margin-top:0">建立線上測驗（${qs.length} 題）</h2>
+    <div class="form-row"><label for="nTitle">測驗名稱</label><input type="text" id="nTitle" style="flex:1;min-width:220px" value="國語練習 ${d.getMonth() + 1}/${d.getDate()}"></div>
+    <div class="form-row"><label for="nCode">班級代碼</label><input type="text" id="nCode" style="width:8em;text-transform:uppercase" value="${esc(prefs.code || randCode())}">
+      <span class="muted small">學生作答時要輸入這組代碼（英文字母或數字，不分大小寫）</span></div>
+    <div class="form-row"><label for="nSeats">座號到幾號</label><input type="number" id="nSeats" min="1" max="60" style="width:6em" value="${prefs.seats || 30}"></div>
+    <div class="form-row"><label>交卷後</label><label class="chk"><input type="checkbox" id="nShow" ${prefs.show === false ? '' : 'checked'}> 讓學生馬上看到答案和解析</label></div>
+    ${partial.length ? `<p class="muted small">提醒：有 ${partial.length} 篇閱讀文章只勾了部分題目，學生作答時仍會看到整篇文章。</p>` : ''}
+    <details><summary class="muted">題目清單</summary><div class="qlist">${qs.map((q, i) => `<div>${i + 1}. <span class="muted">${q.year}年 ${GRADE[q.grade]} 第${q.number}題</span>　${fmt(q.stem)}</div>`).join('')}</div></details>
+    <p class="err" id="nErr"></p>
+    <p><button class="primary big" id="nCreate">建立測驗、產生學生連結</button>　<a href="./"><button class="ghost">回題庫改選題目</button></a></p>
+  </div>`;
+  $('nCreate').onclick = async () => {
+    const title = $('nTitle').value.trim(), code = $('nCode').value.trim().toUpperCase(), seats = Number($('nSeats').value);
+    if (!title) return $('nErr').textContent = '請輸入測驗名稱。';
+    if (!/^[A-Z0-9]{2,12}$/.test(code)) return $('nErr').textContent = '班級代碼請用 2～12 個英文字母或數字。';
+    if (!(seats >= 1 && seats <= 60 && Number.isInteger(seats))) return $('nErr').textContent = '座號請填 1～60。';
+    localStorage.setItem('cq-prefs', JSON.stringify({ code, seats, show: $('nShow').checked }));
+    const keep = ['id', 'grade', 'year', 'number', 'type', 'group', 'stem', 'quote', 'options', 'answer', 'answerText', 'figure', 'figureDesc', 'domain', 'explain'];
+    const questions = qs.map(q => Object.fromEntries(keep.filter(k => q[k] !== undefined).map(k => [k, q[k]])));
+    const gs = b.groups.filter(g => groups.has(g.id));
+    $('nCreate').disabled = true; $('nErr').textContent = '';
+    try {
+      const id = await Cloud.createQuiz({ title, code, seats, open: true, showAnswer: $('nShow').checked, questions, groups: gs, owner: me });
+      localStorage.setItem('chi-selected', '[]');
+      await openQuiz(id, true);
+    } catch (e) { $('nErr').textContent = '建立失敗：' + (e.message || e); $('nCreate').disabled = false; }
+  };
+}
+
+/* ---------- 我的測驗 ---------- */
+async function renderList() {
+  $('pList').innerHTML = '<div class="spin"></div>';
+  try { quizzes = await Cloud.listQuizzes(); }
+  catch (e) { $('pList').innerHTML = `<p class="err">讀取失敗：${esc(e.message)}</p>`; return; }
+  $('pList').innerHTML = quizzes.length ? quizzes.map(q => `<div class="card quiz-item" data-id="${q.id}">
+      <div><b>${esc(q.title)}</b><div class="muted small">${new Date(q.at).toLocaleDateString('zh-TW')}　${q.questions.length} 題　班級代碼 ${esc(q.code)}　座號 1～${q.seats}</div></div>
+      <span class="pill ${q.open ? 'on' : ''}">${q.open ? '開放作答中' : '已關閉'}</span>
+    </div>`).join('') : `<div class="card center muted">還沒有建立測驗。到題庫勾選題目後，按「建立線上測驗」。</div>`;
+  $('pList').onclick = e => { const it = e.target.closest('.quiz-item'); if (it) openQuiz(it.dataset.id); };
+}
+
+/* ---------- 成績 ---------- */
+const studentUrl = id => new URL('quiz.html?id=' + id, location.href).href;
+async function openQuiz(id, fresh) {
+  current = await Cloud.getQuiz(id); current.id = id;
+  tab('res');
+  subs = [];
+  renderRes(fresh);
+  unwatch = Cloud.watchSubs(id, s => { subs = s; renderRes(); }, e => alert('讀取成績失敗：' + e.message));
+}
+function renderRes(fresh) {
+  const q = current, qs = q.questions;
+  const bySeat = Object.fromEntries(subs.map(s => [s.seat, s]));
+  const n = subs.length;
+  const avg = n ? Math.round(subs.reduce((t, s) => t + s.score, 0) / n) : 0;
+  const rate = qs.map(x => n ? subs.filter(s => Grade.isRight(x, s.answers[x.id])).length / n : 0);
+  const rows = Array.from({ length: q.seats }, (_, i) => i + 1).map(seat => {
+    const s = bySeat[seat];
+    const name = esc(names[String(seat)] || '');
+    if (!s) return `<tr class="none"><td>${seat}</td><td class="l">${name}</td><td>未交</td><td></td><td></td>${qs.map(() => '<td></td>').join('')}<td></td></tr>`;
+    const cells = qs.map(x => {
+      const a = s.answers[x.id], ok = Grade.isRight(x, a);
+      const shown = a == null ? '－' : x.type === 'fill' ? esc(a) : NO[a] || esc(a);
+      return `<td class="${ok ? 'r' : 'w'}" title="作答：${x.type === 'fill' ? esc(a ?? '沒寫') : (NO[a] || '沒寫')}">${ok ? '○' : shown}</td>`;
+    }).join('');
+    const t = new Date(s.at);
+    return `<tr><td>${seat}</td><td class="l">${name}</td><td><b>${s.score}</b></td><td>${s.correct}/${s.total}</td><td class="small">${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}</td>${cells}
+      <td><button class="ghost small" data-del="${seat}">刪除</button></td></tr>`;
+  }).join('');
+  const worst = qs.map((x, i) => ({ x, i, r: rate[i] })).sort((a, b) => a.r - b.r).slice(0, 5);
+  const analysis = qs.map((x, i) => {
+    let bars = '';
+    if (n && x.type !== 'fill') {
+      bars = `<div class="bars">${x.options.map((o, k) => {
+        const c = subs.filter(s => Number(s.answers[x.id]) === k + 1).length;
+        return `<span>${NO[k + 1]}</span><div class="bar-bg"><div class="bar-fg ${x.answer === k + 1 ? 'right' : ''}" style="width:${c / n * 100}%"></div></div><span>${c} 人</span>`;
+      }).join('')}${(() => { const c = subs.filter(s => s.answers[x.id] == null).length; return c ? `<span>空</span><div class="bar-bg"><div class="bar-fg" style="width:${c / n * 100}%"></div></div><span>${c} 人</span>` : ''; })()}</div>`;
+    } else if (n) {
+      const wrong = subs.filter(s => !Grade.isRight(x, s.answers[x.id])).map(s => `${s.seat}號：${esc(s.answers[x.id] ?? '沒寫')}`);
+      bars = wrong.length ? `<p class="small muted">答錯：${wrong.join('、')}</p>` : '';
+    }
+    return `<div class="qa"><b>${i + 1}.</b> ${fmt(x.stem)} <span class="muted small">（答對率 ${Math.round(rate[i] * 100)}%，正確答案 ${x.type === 'fill' ? fmt(x.answerText) : NO[x.answer]}）</span>${bars}</div>`;
+  }).join('');
+  $('pRes').innerHTML = `<div class="card">
+    <h2 style="margin-top:0">${esc(q.title)}</h2>
+    ${fresh ? '<p class="ok"><b>測驗建立好了！</b>把下面的連結和班級代碼給學生。</p>' : ''}
+    <div class="link-box"><input type="text" id="rUrl" readonly value="${esc(studentUrl(q.id))}"><button id="rCopy">複製學生連結</button><a href="${esc(studentUrl(q.id))}" target="_blank"><button class="ghost">打開看看</button></a></div>
+    <p>班級代碼：<b style="font-size:1.3rem;letter-spacing:.1em">${esc(q.code)}</b>　座號 1～${q.seats}　${qs.length} 題</p>
+    <div class="btns">
+      <label class="chk"><input type="checkbox" id="rOpen" ${q.open ? 'checked' : ''}> 開放作答</label>
+      <label class="chk"><input type="checkbox" id="rShow" ${q.showAnswer ? 'checked' : ''}> 交卷後學生可看答案和解析</label>
+      <button id="rCsv">匯出成績（CSV，可用 Excel 開）</button>
+      <button class="ghost" id="rDelQuiz">刪除這份測驗</button>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat">已交卷<b>${n} / ${q.seats}</b></div>
+    <div class="stat">平均<b>${n ? avg : '－'}</b></div>
+    <div class="stat">最高<b>${n ? Math.max(...subs.map(s => s.score)) : '－'}</b></div>
+    <div class="stat">最低<b>${n ? Math.min(...subs.map(s => s.score)) : '－'}</b></div>
+  </div>
+  <h3>全班成績</h3>
+  <p class="muted small">○ 是答對；答錯會顯示學生選的選項。學生選錯座號或要重寫時，按該列的「刪除」，學生就能用那個座號再交一次。</p>
+  <div class="tbl-wrap"><table class="res">
+    <tr><th>座號</th><th class="l">姓名</th><th>分數</th><th>答對</th><th>交卷時間</th>${qs.map((_, i) => `<th>${i + 1}</th>`).join('')}<th></th></tr>
+    ${rows}
+    <tr class="rate"><td colspan="5">每題答對率</td>${rate.map(r => `<td>${n ? Math.round(r * 100) + '%' : ''}</td>`).join('')}<td></td></tr>
+  </table></div>
+  ${n ? `<h3>全班錯最多的題目</h3><div class="card">${worst.map(w => `<div class="qa"><b>${w.i + 1}.</b> ${fmt(w.x.stem)} <span class="err">答對率 ${Math.round(w.r * 100)}%</span></div>`).join('')}</div>` : ''}
+  <h3>逐題分析</h3><div class="card">${analysis}</div>`;
+  $('rCopy').onclick = () => { navigator.clipboard?.writeText(studentUrl(q.id)); $('rUrl').select(); $('rCopy').textContent = '已複製！'; };
+  $('rOpen').onchange = e => Cloud.updateQuiz(q.id, { open: e.target.checked }).then(() => q.open = e.target.checked).catch(err => alert('更新失敗：' + err.message));
+  $('rShow').onchange = e => Cloud.updateQuiz(q.id, { showAnswer: e.target.checked }).then(() => q.showAnswer = e.target.checked).catch(err => alert('更新失敗：' + err.message));
+  $('rCsv').onclick = () => csv(q, bySeat);
+  $('rDelQuiz').onclick = async () => {
+    if (!confirm(`確定要刪除「${q.title}」嗎？學生的作答和成績也會一起刪掉，不能復原。`)) return;
+    try { await Cloud.deleteQuiz(q.id); tab('list'); } catch (e) { alert('刪除失敗：' + e.message); }
+  };
+  $('pRes').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const s = b.dataset.del;
+    if (!confirm(`刪除 ${s} 號的作答？刪除後 ${s} 號可以重新作答。`)) return;
+    try { await Cloud.deleteSub(q.id, s); } catch (e) { alert('刪除失敗：' + e.message); }
+  });
+}
+function csv(q, bySeat) {
+  const head = ['座號', '姓名', '分數', '答對題數', '交卷時間', ...q.questions.map((x, i) => `第${i + 1}題`)];
+  const lines = [head];
+  for (let seat = 1; seat <= q.seats; seat++) {
+    const s = bySeat[seat];
+    if (!s) { lines.push([seat, names[String(seat)] || '', '未交']); continue; }
+    lines.push([seat, names[String(seat)] || '', s.score, s.correct, new Date(s.at).toLocaleString('zh-TW'),
+      ...q.questions.map(x => { const a = s.answers[x.id]; return (Grade.isRight(x, a) ? '對' : '錯') + (a == null ? '（沒寫）' : `（${x.type === 'fill' ? a : a}）`); })]);
+  }
+  const text = '﻿' + lines.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  a.download = `${q.title.replace(/[\\/:*?"<>|]/g, '-')}_成績.csv`; a.click();
+}
+
+start();
+</script>
+</body>
+</html>

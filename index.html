@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>學扶國語文歷屆試題網</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>學扶國語文歷屆試題網</h1>
+  <p class="sub">學習扶助國語文篩選測驗考古題・對應南一版課次　<a href="teacher.html" class="online-link" style="color:#fff">線上測驗後台 →</a></p>
+</header>
+
+<main class="wrap">
+  <section class="filters" aria-label="篩選">
+    <label>年級
+      <select id="fGrade">
+        <option value="">全部</option>
+        <option value="1">一年級</option><option value="2">二年級</option><option value="3">三年級</option>
+        <option value="4">四年級</option><option value="5">五年級</option><option value="6">六年級</option>
+      </select>
+    </label>
+    <label class="chk"><input type="checkbox" id="fPrev"> 一併列出前一年級（先備概念）</label>
+    <label>領域
+      <select id="fDomain"><option value="">全部領域</option></select>
+    </label>
+    <label>施測年度
+      <select id="fYear"><option value="">全部</option></select>
+    </label>
+    <label class="wide">南一課次
+      <select id="fLesson" disabled><option value="">先選年級，就會列出南一上、下學期的課次</option></select>
+    </label>
+    <label class="wide">關鍵字
+      <input id="fText" type="search" placeholder="例如：部首、穿山甲、關聯詞">
+    </label>
+  </section>
+
+  <section class="bar">
+    <h2>考古題 <span class="count">共 <b id="count">0</b> 題</span></h2>
+    <div class="btns">
+      <button id="selAll" type="button">勾選這些題目</button>
+      <button id="selClear" type="button" class="ghost">清除勾選</button>
+      <button id="printBtn" type="button" class="primary">列印已勾選（<span id="selCount">0</span> 題）</button>
+      <label class="chk"><input type="checkbox" id="printAns"> 列印附答案</label>
+      <button id="onlineBtn" type="button" class="online-link">用勾選的題目建立線上測驗</button>
+    </div>
+  </section>
+
+  <section id="list" aria-live="polite"></section>
+  <button id="more" type="button" class="more" hidden></button>
+
+  <footer class="foot" id="foot"></footer>
+</main>
+
+<section id="printArea" aria-hidden="true"></section>
+
+<script src="app.js"></script>
+</body>
+</html>
