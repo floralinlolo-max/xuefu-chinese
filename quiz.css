@@ -34,6 +34,14 @@ input[type=text], input[type=number] { font: inherit; font-size: 1.05rem; paddin
 .qnum { font-weight: 700; color: var(--accent); margin-right: 4px; }
 .mark { font-weight: 700; margin-left: 6px; }
 .mark.r { color: var(--teal); } .mark.w { color: #d92d20; }
+.seat-sel { font: inherit; font-size: 1.2rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-width: 7em; }
+/* 投影用 QR Code（老師頁） */
+.qr-full { position: fixed; inset: 0; z-index: 50; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; }
+.qr-full .qr-img { width: min(70vh, 86vw); }
+.qr-full .qr-img svg { width: 100%; height: auto; display: block; }
+.qr-full h2 { margin: 0; font-size: clamp(1.3rem, 4vw, 2.2rem); }
+.qr-full .qr-tip { font-size: clamp(1rem, 2.6vw, 1.5rem); color: var(--muted); margin: 0; }
+.qr-full .qr-close { position: absolute; top: 14px; right: 14px; }
 .score-big { font-size: 3.4rem; font-weight: 800; color: var(--accent); line-height: 1.1; }
 
 /* 老師頁 */

@@ -135,6 +135,39 @@ async function renderList() {
 
 /* ---------- 成績 ---------- */
 const studentUrl = id => new URL('quiz.html?id=' + id, location.href).href;
+// QR Code 的網址多帶班級代碼（c=），學生掃了只要選座號
+const qrUrl = q => studentUrl(q.id) + '&c=' + encodeURIComponent(q.code);
+let qrLib = null;
+function loadQrLib() {
+  // qrcode-generator（MIT 授權），第一次按「投影 QR Code」才下載
+  return qrLib ||= new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+    s.onload = () => res(window.qrcode); s.onerror = () => { qrLib = null; rej(new Error('QR Code 工具下載失敗，請檢查網路')); };
+    document.head.append(s);
+  });
+}
+async function showQr(q) {
+  let svg;
+  try {
+    const make = await loadQrLib();
+    const qr = make(0, 'M'); qr.addData(qrUrl(q)); qr.make();
+    svg = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+  } catch (e) { return alert(e.message); }
+  const box = document.createElement('div');
+  box.className = 'qr-full';
+  box.innerHTML = `<button class="qr-close big">✕ 關閉</button>
+    <h2>${esc(q.title)}</h2>
+    <div class="qr-img">${svg}</div>
+    <p class="qr-tip">用平板或手機的相機掃描 → 選自己的座號 → 開始作答</p>
+    <p class="qr-tip small">掃不到時，打開連結後輸入班級代碼 <b style="color:var(--ink);letter-spacing:.1em">${esc(q.code)}</b></p>`;
+  const close = () => { box.remove(); document.removeEventListener('keydown', onKey); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  box.querySelector('.qr-close').onclick = close;
+  document.addEventListener('keydown', onKey);
+  document.body.append(box);
+  box.requestFullscreen?.().catch(() => {});
+}
 async function openQuiz(id, fresh) {
   current = await Cloud.getQuiz(id); current.id = id;
   tab('res');
@@ -177,7 +210,8 @@ function renderRes(fresh) {
   }).join('');
   $('pRes').innerHTML = `<div class="card">
     <h2 style="margin-top:0">${esc(q.title)}</h2>
-    ${fresh ? '<p class="ok"><b>測驗建立好了！</b>把下面的連結和班級代碼給學生。</p>' : ''}
+    ${fresh ? '<p class="ok"><b>測驗建立好了！</b>按「投影 QR Code」讓學生掃描，或把下面的連結和班級代碼給學生。</p>' : ''}
+    <p><button class="primary big" id="rQr">📱 投影 QR Code</button>　<span class="muted small">學生掃了不用打代碼，選座號就能作答</span></p>
     <div class="link-box"><input type="text" id="rUrl" readonly value="${esc(studentUrl(q.id))}"><button id="rCopy">複製學生連結</button><a href="${esc(studentUrl(q.id))}" target="_blank"><button class="ghost">打開看看</button></a></div>
     <p>班級代碼：<b style="font-size:1.3rem;letter-spacing:.1em">${esc(q.code)}</b>　座號 1～${q.seats}　${qs.length} 題</p>
     <div class="btns">
@@ -202,7 +236,8 @@ function renderRes(fresh) {
   </table></div>
   ${n ? `<h3>全班錯最多的題目</h3><div class="card">${worst.map(w => `<div class="qa"><b>${w.i + 1}.</b> ${fmt(w.x.stem)} <span class="err">答對率 ${Math.round(w.r * 100)}%</span></div>`).join('')}</div>` : ''}
   <h3>逐題分析</h3><div class="card">${analysis}</div>`;
-  $('rCopy').onclick = () => { navigator.clipboard?.writeText(studentUrl(q.id)); $('rUrl').select(); $('rCopy').textContent = '已複製！'; };
+  $('rQr').onclick = () => showQr(q);
+  $('rCopy').onclick =() => { navigator.clipboard?.writeText(studentUrl(q.id)); $('rUrl').select(); $('rCopy').textContent = '已複製！'; };
   $('rOpen').onchange = e => Cloud.updateQuiz(q.id, { open: e.target.checked }).then(() => q.open = e.target.checked).catch(err => alert('更新失敗：' + err.message));
   $('rShow').onchange = e => Cloud.updateQuiz(q.id, { showAnswer: e.target.checked }).then(() => q.showAnswer = e.target.checked).catch(err => alert('更新失敗：' + err.message));
   $('rCsv').onclick = () => csv(q, bySeat);

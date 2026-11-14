@@ -26,7 +26,9 @@
    1. 輸入班級代碼＋選座號 → 2. 作答（作答中的答案先存在這台電腦，重新整理不會不見）→ 3. 交卷 → 4. 看分數（老師有開放時可看答案與解析） */
 const { esc, fmt, NO } = Txt;
 const $ = id => document.getElementById(id);
-const quizId = new URLSearchParams(location.search).get('id') || '';
+const params = new URLSearchParams(location.search);
+const quizId = params.get('id') || '';
+const urlCode = (params.get('c') || '').trim().toUpperCase();   // 掃老師的 QR Code 進來會帶班級代碼，不用自己打
 let quiz = null, seat = 0, answers = {}, startedAt = 0;
 const draftKey = () => `cq-draft-${quizId}-${seat}`;
 const doneKey = () => `cq-done-${quizId}-${seat}`;
@@ -53,14 +55,16 @@ async function start() {
 function loginForm(err) {
   $('bar').classList.add('hide');
   const last = JSON.parse(localStorage.getItem('cq-last') || '{}');
+  const fromQr = urlCode && urlCode === String(quiz.code).toUpperCase();
   const opts = Array.from({ length: quiz.seats }, (_, i) => i + 1)
     .map(n => `<option value="${n}" ${String(last.seat) === String(n) ? 'selected' : ''}>${n} 號</option>`).join('');
   show(`<div class="card" style="max-width:440px;margin:24px auto">
     <h2 class="center" style="margin-top:0">開始作答</h2>
-    <div class="form-row"><label for="code">班級代碼</label>
-      <input type="text" id="code" autocomplete="off" autocapitalize="characters" placeholder="老師給的代碼" value="${esc(last.code || '')}" style="width:9em"></div>
+    <div class="form-row ${fromQr ? 'hide' : ''}"><label for="code">班級代碼</label>
+      <input type="text" id="code" autocomplete="off" autocapitalize="characters" placeholder="老師給的代碼" value="${esc(fromQr ? urlCode : last.code || '')}" style="width:9em"></div>
+    ${fromQr ? '<p class="center ok">✓ 已經掃描老師的 QR Code，只要選座號</p>' : ''}
     <div class="form-row"><label for="seat">我的座號</label>
-      <select id="seat"><option value="">請選擇</option>${opts}</select></div>
+      <select id="seat" class="seat-sel"><option value="">請選擇</option>${opts}</select></div>
     <p class="err" id="loginErr">${esc(err || '')}</p>
     <p class="center"><button class="primary big" id="go">開始作答</button></p>
     <p class="muted small center">請選自己的座號。交卷後不能再改答案。</p>
