@@ -5,7 +5,8 @@
 
    資料：
    cqQuizzes/{id}             測驗：{ title, code 班級代碼, seats 座號上限, open 開放作答, showAnswer 交卷後看答案,
-                                     questions[], groups[], owner, at }（任何人知道 id 都能讀；只有老師能建立／修改）
+                                     questions[], groups[], owner, at,
+                                     resets{座號: 老師刪卷的時間}（學生頁看到比自己交卷晚，就清掉裝置上的舊成績讓他重寫） }（任何人知道 id 都能讀；只有老師能建立／修改）
    cqQuizzes/{id}/subs/{座號}  學生交卷：{ seat, code, answers{題目id: 作答}, score, correct, total, startedAt, at }
                                      （學生只能「新增」一次，不能讀、不能改；老師能看、能刪掉讓學生重寫）
    rtStudents                 閱讀日曆的學生名單 { no 座號, name 姓名 }，老師看成績時拿來對座號顯示姓名 */

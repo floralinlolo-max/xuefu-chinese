@@ -248,7 +248,13 @@ function renderRes(fresh) {
   $('pRes').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     const s = b.dataset.del;
     if (!confirm(`刪除 ${s} 號的作答？刪除後 ${s} 號可以重新作答。`)) return;
-    try { await Cloud.deleteSub(q.id, s); } catch (e) { alert('刪除失敗：' + e.message); }
+    try {
+      // 記下「這個座號已重設」的時間：學生用原本那台裝置再進來時，學生頁看到這個才會清掉裝置上的舊成績，讓他重寫
+      const resets = { ...(q.resets || {}), [s]: Date.now() };
+      await Cloud.updateQuiz(q.id, { resets });
+      q.resets = resets;
+      await Cloud.deleteSub(q.id, s);
+    } catch (e) { alert('刪除失敗：' + e.message); }
   });
 }
 function csv(q, bySeat) {

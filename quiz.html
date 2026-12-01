@@ -77,7 +77,12 @@ function loginForm(err) {
     if (!s) return loginForm('請選擇你的座號。');
     seat = s;
     localStorage.setItem('cq-last', JSON.stringify({ code, seat: s }));
-    const done = JSON.parse(localStorage.getItem(doneKey()) || 'null');
+    let done = JSON.parse(localStorage.getItem(doneKey()) || 'null');
+    // 老師在後台刪掉這個座號的卷之後（resets 裡的時間比這次交卷晚），清掉這台裝置記得的舊成績，讓學生重寫
+    const resetAt = Number((quiz.resets || {})[s] || 0);
+    if (done && resetAt > Number(done.at || 0)) {
+      localStorage.removeItem(doneKey()); localStorage.removeItem(draftKey()); done = null;
+    }
     if (done) return result(done);
     const d = JSON.parse(localStorage.getItem(draftKey()) || 'null');
     answers = d?.answers || {}; startedAt = d?.startedAt || Date.now();
